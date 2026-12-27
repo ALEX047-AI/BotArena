@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>BotArena</title>
+<meta name="description" content="Учебная 3D-игра: программируйте робота на Python прямо в браузере">
+<meta name="theme-color" content="#0b1220">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BotArena">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+html, body { margin: 0; height: 100%; background: #0b1220; color: #e8eef6; overflow: hidden; touch-action: none;
+  overscroll-behavior: none; font: 16px/1.5 system-ui, sans-serif; }
+#canvas { display: block; outline: none; }
+#start { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px;
+  padding: 24px; text-align: center; background: #0b1220; }
+#start img { width: 96px; height: 96px; }
+#start h1 { margin: 0; font-size: 34px; }
+#start p { margin: 0; max-width: 34em; color: #9fb1ca; }
+progress { width: min(320px, 70vw); height: 10px; accent-color: #38bdf8; }
+</style>
+
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="start">
+  <img src="icon-192.png" alt="">
+  <h1>BotArena</h1>
+  <progress id="bar"></progress>
+  <p id="note">Загружаю игру…</p>
+</div>
+<noscript>Для игры нужен JavaScript.</noscript>
+<script src="fast_shaders.js"></script>
+<script src="python_host.js"></script>
+<script src="index.js"></script>
+<script>
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":3880384,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const bar = document.getElementById("bar");
+const note = document.getElementById("note");
+const ru = !navigator.language || navigator.language.startsWith("ru") || !/^en/.test(navigator.language);
+document.documentElement.lang = ru ? "ru" : "en";
+const say = (russian, english) => { note.textContent = ru ? russian : english; };
+
+function fail(russian, english) {
+  bar.remove();
+  say(russian, english);
+}
+
+// Предложение установить игру: его показывает кнопка в настройках.
+window.botarenaInstall = { event: null, ask() { this.event?.prompt(); }, ready() { return this.event !== null; } };
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  window.botarenaInstall.event = event;
+});
+window.addEventListener("appinstalled", () => { window.botarenaInstall.event = null; });
+
+async function isolate() {
+  try {
+    await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
+  } catch (error) {
+    // Сервер мог сам прислать нужные заголовки: тогда без служебного потока не работает только запуск без сети.
+    console.warn(error);
+    return window.crossOriginIsolated;
+  }
+  if (window.crossOriginIsolated) return true;
+  // Заголовки появятся только у страницы, загруженной через служебный поток: нужна одна перезагрузка.
+  if (sessionStorage.getItem("botarena-reload")) return false;
+  sessionStorage.setItem("botarena-reload", "1");
+  location.reload();
+  return new Promise(() => {});
+}
+
+(async () => {
+  say("Загружаю игру…", "Loading the game…");
+  if (location.protocol === "file:") {
+    return fail("Откройте игру с сайта или через start_site.py: из папки браузер её не запустит.",
+      "Open the game from a web site or with start_site.py: a browser cannot run it from a folder.");
+  }
+  const missing = Engine.getMissingFeatures({ threads: false });
+  if (missing.length > 0) {
+    return fail(`Этот браузер не подходит: ${missing.join(", ")}`, `This browser is not supported: ${missing.join(", ")}`);
+  }
+  try {
+    if (!await isolate()) {
+      return fail("Браузер не разрешил запустить Python. Нужен адрес https и обычное, не приватное окно.",
+        "The browser did not allow Python to run. Use an https address and a normal, not private, window.");
+    }
+    sessionStorage.removeItem("botarena-reload");
+    await new Engine(CONFIG).startGame({
+      onProgress(current, total) {
+        if (total > 0) { bar.max = total; bar.value = current; }
+      },
+    });
+    document.getElementById("start").remove();
+    window.botarenaPython.warm();
+  } catch (error) {
+    console.error(error);
+    fail(`Игра не запустилась: ${error.message ?? error}`, `The game did not start: ${error.message ?? error}`);
+  }
+})();
+</script>
+</body>
+</html>
+
