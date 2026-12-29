@@ -1,5 +1,5 @@
 // Служебный поток сайта: включает изоляцию страницы, нужную Python, и хранит игру для работы без сети.
-const CACHE = "botarena-20261226223844";
+const CACHE = "botarena-20261229173118";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil((async () => {

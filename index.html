@@ -22,6 +22,14 @@ html, body { margin: 0; height: 100%; background: #0b1220; color: #e8eef6; overf
 #start img { width: 96px; height: 96px; }
 #start h1 { margin: 0; font-size: 34px; }
 #start p { margin: 0; max-width: 34em; color: #9fb1ca; }
+#paste { position: fixed; inset: 0; display: grid; place-content: center; background: #050a14cc; z-index: 5; }
+#paste[hidden] { display: none; }
+#paste > div { width: min(520px, 92vw); padding: 20px; border-radius: 14px; background: #142036; }
+#paste p { margin: 0 0 10px; }
+#paste textarea { width: 100%; box-sizing: border-box; background: #0b1220; color: inherit; font: 15px/1.4 monospace;
+  border: 1px solid #38bdf8; border-radius: 8px; padding: 10px; touch-action: auto; }
+#paste button { margin-top: 10px; padding: 10px 18px; border: 0; border-radius: 8px; font: inherit; background: #22334f; color: inherit; }
+#paste button:last-child { background: #38bdf8; color: #06121f; }
 progress { width: min(320px, 70vw); height: 10px; accent-color: #38bdf8; }
 </style>
 
@@ -34,12 +42,17 @@ progress { width: min(320px, 70vw); height: 10px; accent-color: #38bdf8; }
   <progress id="bar"></progress>
   <p id="note">Загружаю игру…</p>
 </div>
+<div id="paste" hidden><div>
+  <p></p>
+  <textarea rows="8" spellcheck="false" autocapitalize="off"></textarea>
+  <button type="button"></button> <button type="button"></button>
+</div></div>
 <noscript>Для игры нужен JavaScript.</noscript>
 <script src="fast_shaders.js"></script>
 <script src="python_host.js"></script>
 <script src="index.js"></script>
 <script>
-const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":3880384,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":3899148,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const bar = document.getElementById("bar");
 const note = document.getElementById("note");
 const ru = !navigator.language || navigator.language.startsWith("ru") || !/^en/.test(navigator.language);
@@ -58,6 +71,53 @@ window.addEventListener("beforeinstallprompt", (event) => {
   window.botarenaInstall.event = event;
 });
 window.addEventListener("appinstalled", () => { window.botarenaInstall.event = null; });
+
+// Движок отменяет все нажатия на холсте, и браузер не присылает событие вставки.
+// Поэтому Ctrl+V до движка не доходит, а текст игра получает из самого события.
+window.botarenaPaste = {
+  listen(callback) {
+    const isPaste = (event) => (event.code === "KeyV" && (event.ctrlKey || event.metaKey) && !event.altKey)
+      || (event.code === "Insert" && event.shiftKey);
+    const inField = (event) => event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement;
+    window.addEventListener("keydown", (event) => {
+      if (isPaste(event) && !inField(event)) event.stopImmediatePropagation();
+    }, true);
+    window.addEventListener("paste", (event) => {
+      if (inField(event)) return;
+      event.preventDefault();
+      callback(event.clipboardData.getData("text/plain"));
+    });
+  },
+  read(callback) {
+    const byHand = () => {
+      const box = document.getElementById("paste");
+      const field = box.querySelector("textarea");
+      const [cancel, done] = box.querySelectorAll("button");
+      box.querySelector("p").textContent = ru ? "Вставьте текст в это поле и нажмите «Готово»." : "Paste the text here and press Done.";
+      cancel.textContent = ru ? "Отмена" : "Cancel";
+      done.textContent = ru ? "Готово" : "Done";
+      const close = () => { box.hidden = true; field.value = ""; document.getElementById("canvas").focus(); };
+      cancel.onclick = close;
+      done.onclick = () => { const text = field.value; close(); callback(text); };
+      box.hidden = false;
+      field.focus();
+    };
+    if (!navigator.clipboard?.readText) return byHand();
+    navigator.clipboard.readText().then((text) => callback(text), byHand);
+  },
+};
+
+// В русской раскладке движок не узнаёт Ctrl+A, Ctrl+C и другие сочетания: он ждёт латинскую букву.
+for (const type of ["keydown", "keyup"]) {
+  window.addEventListener(type, (event) => {
+    if (!event.isTrusted || event.target instanceof HTMLTextAreaElement || !(event.ctrlKey || event.metaKey) || event.altKey
+      || !/^Key[A-Z]$/.test(event.code) || event.code === "KeyV" || /^[a-z]$/i.test(event.key)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    event.target.dispatchEvent(new KeyboardEvent(type, { code: event.code, key: event.code[3].toLowerCase(),
+      ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, repeat: event.repeat, bubbles: true }));
+  }, true);
+}
 
 async function isolate() {
   try {
